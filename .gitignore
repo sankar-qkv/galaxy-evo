@@ -1,6 +1,7 @@
 .venv/
 data/
 runs_val/
+runs_val_pilot1/
 runs_test/
 __pycache__/
 .ipynb_checkpoints/

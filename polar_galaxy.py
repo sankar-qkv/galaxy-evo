@@ -51,10 +51,13 @@ def shape_from_image(img, steps=8, r_max=55.0, r_centre=12.0):
     return cx, cy, q, pa
 
 
-def sample(img, u, v, shape):
-    """Read img at galaxy-frame positions (u, v), after applying centre, tilt and angle."""
+def sample(img, a, b, shape):
+    """Read img at positions (a, b) of the face-on galaxy, after applying centre and tilt.
+    The galaxy keeps its direction in the image, so a face-on, centred galaxy is left unchanged
+    and the random rotation in training reaches every view."""
     cx, cy, q, pa = [shape[:, i, None, None] for i in range(4)]
-    v = v * q
+    u = a * torch.cos(pa) + b * torch.sin(pa)              # along the long axis
+    v = (-a * torch.sin(pa) + b * torch.cos(pa)) * q       # across it, squeezed by the tilt
     x = cx + u * torch.cos(pa) - v * torch.sin(pa)
     y = cy + u * torch.sin(pa) + v * torch.cos(pa)
     grid = torch.stack([x, y], -1) / (SIZE / 2)
@@ -173,6 +176,17 @@ def check():
     a, b = polar_view(clean, sh * 0 + torch.tensor([0, 0, 1.0, 0]), wrap=0), polar_view(turned, sh * 0 + torch.tensor([0, 0, 1.0, 0]), wrap=0)
     best = min(float((a - torch.roll(b, k, 3)).abs().mean()) for k in (32, -32))
     print("rotation = sideways shift, error:", round(best, 5), "of", round(float(a.abs().mean()), 3))
+    # a face-on, centred galaxy must look the same with and without tilt correction, whatever its angle
+    flat = torch.tensor([0, 0, 1.0, 0]).repeat(len(clean), 1)
+    angled = flat + torch.tensor([0, 0, 0, 0.7])
+    print("face-on galaxy unchanged, error: normal", round(float((deprojected_view(clean, angled) - clean).abs().max()), 5),
+          "| polar", round(float((polar_view(clean, angled) - polar_view(clean, flat)).abs().max()), 5))
+    # turning a tilted galaxy must turn its corrected view by the same amount
+    im, sh, _ = simulate(8, rng, noise=0.0)
+    x, y = sh[:, 0], sh[:, 1]
+    sh90 = torch.stack([y, -x, sh[:, 2], sh[:, 3] - math.pi / 2], 1)
+    gap = deprojected_view(torch.rot90(im, 1, (2, 3)), sh90) - torch.rot90(deprojected_view(im, sh), 1, (2, 3))
+    print("tilted galaxy turned = corrected view turned, error:", round(float(gap.abs().max()), 5))
     # augmentation must move the shape with the picture
     im2, sh2 = augment(clean_t := simulate(100, rng, noise=0.0)[0], est_t := torch.tensor(np.array([shape_from_image(i[0].numpy()) for i in clean_t]), dtype=torch.float32))
     re = torch.tensor(np.array([shape_from_image(i[0].numpy()) for i in im2]), dtype=torch.float32)
