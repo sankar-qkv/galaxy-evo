@@ -1,0 +1,7 @@
+.venv/
+data/
+runs_val/
+runs_test/
+__pycache__/
+.ipynb_checkpoints/
+*.md
